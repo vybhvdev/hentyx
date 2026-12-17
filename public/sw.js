@@ -1,4 +1,4 @@
-const CACHE = 'hentyx-v5';
+const CACHE = 'hentyx-v6';
 const STATIC = [
   '/',
   '/index.html',
@@ -26,18 +26,21 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  // Network first for API, cache first for static
+  if (e.request.method !== 'GET') return;
   if (e.request.url.includes('/api/')) {
     e.respondWith(
       fetch(e.request).catch(() => new Response('{"error":"offline"}', { headers: { 'Content-Type': 'application/json' } }))
     );
-  } else {
-    e.respondWith(
-      caches.match(e.request).then(cached => cached || fetch(e.request).then(res => {
+    return;
+  }
+  // Network-first for static assets so UI/CSS updates propagate immediately
+  e.respondWith(
+    fetch(e.request).then(res => {
+      if (res.ok) {
         const clone = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, clone));
-        return res;
-      }))
-    );
-  }
+      }
+      return res;
+    }).catch(() => caches.match(e.request))
+  );
 });

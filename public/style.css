@@ -215,19 +215,20 @@ input:focus {
 
 .cover-wrap {
     position: relative;
-    padding-top: 133%; /* 3:4 Aspect Ratio */
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    flex-shrink: 0;
     background: var(--surface);
     overflow: hidden;
 }
 
 .card img {
     position: absolute;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 0.5s ease;
+    transition: opacity 0.25s ease, transform 0.5s ease;
 }
 
 .card:hover img { transform: scale(1.05); }
@@ -506,7 +507,30 @@ input:focus {
     transition: transform 0.2s;
 }
 .pop-card:hover { transform: translateY(-4px); }
-.pop-card img { width: 100%; height: 100%; object-fit: cover; }
+.pop-card img { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.25s ease; }
+
+.cover-wrap.loading,
+.pop-card.loading {
+    background: linear-gradient(90deg, var(--surface) 25%, var(--border) 50%, var(--surface) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite linear;
+}
+
+.cover-wrap.is-error::after,
+.pop-card.is-error::after {
+    content: "No Cover";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+img.cover-img { opacity: 0; }
+img.cover-img.loaded { opacity: 1; }
 
 /* Install Banner */
 .install-banner {

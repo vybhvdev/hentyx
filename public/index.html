@@ -13,7 +13,7 @@
     <meta property="og:image" content="https://hentyx.vercel.app/og-image.svg">
     <title>Hentyx - Free Doujinshi Gallery</title>
     
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon-192.svg" type="image/svg+xml">
     
@@ -153,7 +153,17 @@
         }
 
         let currentPage = 1, currentQuery = "", currentLang = 'all', currentSort = 'default';
-        const proxy = (url) => `/api/proxy?url=${encodeURIComponent(url)}`;
+        let activeGalleriesReq = 0;
+
+        const proxy = (url) => url ? `/api/proxy?url=${encodeURIComponent(url)}` : '';
+        const getGalleriesCacheKey = (query, page) => `hentyx_galleries_${currentLang}_${query}_${page}`;
+        const escapeHtml = (str) => String(str || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[c]));
 
         function toggleDrawer() {
             document.getElementById('drawer').classList.toggle('open');
@@ -175,53 +185,112 @@
             `).join('');
         }
 
+        function renderCoverImg(coverUrl, title, index) {
+            if (!coverUrl) return '';
+            const loading = index < 8 ? 'eager' : 'lazy';
+            return `<img class="cover-img" src="${proxy(coverUrl)}" alt="${escapeHtml(title)}" loading="${loading}" decoding="async" data-cover-src="${escapeHtml(coverUrl)}">`;
+        }
+
+        function initCoverImages(container) {
+            container.querySelectorAll('img[data-cover-src]').forEach(img => {
+                const wrap = img.closest('.cover-wrap, .pop-card');
+                const markLoaded = () => {
+                    img.classList.add('loaded');
+                    if (wrap) wrap.classList.remove('loading', 'is-error');
+                };
+                img.onload = () => {
+                    if (img.naturalWidth > 0) markLoaded();
+                };
+                img.onerror = () => {
+                    const retries = parseInt(img.dataset.retries || '0', 10);
+                    if (retries < 2) {
+                        img.dataset.retries = String(retries + 1);
+                        setTimeout(() => {
+                            img.src = `${proxy(img.dataset.coverSrc)}&retry=${retries + 1}_${Date.now()}`;
+                        }, 1200 * (retries + 1));
+                    } else {
+                        img.style.display = 'none';
+                        if (wrap) {
+                            wrap.classList.remove('loading');
+                            wrap.classList.add('is-error');
+                        }
+                    }
+                };
+                if (img.complete && img.naturalWidth > 0) {
+                    markLoaded();
+                }
+            });
+        }
+
         async function loadPopular() {
             const cacheKey = 'hentyx_popular';
             const cached = sessionStorage.getItem(cacheKey);
-            if (cached) renderPopular(JSON.parse(cached));
-            else document.getElementById('popularGrid').innerHTML = skelPopular(6);
+            let renderedCached = false;
+            if (cached) {
+                renderPopular(JSON.parse(cached));
+                renderedCached = true;
+            } else {
+                document.getElementById('popularGrid').innerHTML = skelPopular(6);
+            }
             try {
                 const res = await fetch('/api/popular');
                 const data = await res.json();
-                if (data && data.length > 0) {
-                    sessionStorage.setItem(cacheKey, JSON.stringify(data));
+                if (Array.isArray(data) && data.length > 0) {
+                    const serialized = JSON.stringify(data);
+                    sessionStorage.setItem(cacheKey, serialized);
+                    if (!renderedCached || serialized !== cached) {
+                        renderPopular(data);
+                    }
+                } else if (!renderedCached) {
+                    renderPopular([]);
                 }
-                renderPopular(data);
             } catch(e) {}
         }
 
         function renderPopular(data) {
+            const container = document.getElementById('popularGrid');
             if (!data || data.length === 0) {
-                document.getElementById('popularGrid').innerHTML = '<div style="padding:20px;color:var(--text-muted);font-size:13px;font-weight:600;">No trending content found.</div>';
+                container.innerHTML = '<div style="padding:20px;color:var(--text-muted);font-size:13px;font-weight:600;">No trending content found.</div>';
                 return;
             }
-            document.getElementById('popularGrid').innerHTML = data.map(m => `
-                <a href="gallery.html?id=${m.id}&cover=${encodeURIComponent(m.cover)}" class="pop-card">
-                    <img src="${proxy(m.cover)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1">
+            container.innerHTML = data.map((m, i) => `
+                <a href="gallery.html?id=${encodeURIComponent(m.id)}&cover=${encodeURIComponent(m.cover || '')}" class="pop-card ${m.cover ? 'loading' : 'is-error'}">
+                    ${renderCoverImg(m.cover, m.title, i)}
                 </a>
             `).join('');
+            initCoverImages(container);
         }
 
         async function loadGalleries(query = "", page = 1) {
+            const reqId = ++activeGalleriesReq;
             const grid = document.getElementById('grid');
-            const cacheKey = 'hentyx_galleries_' + query + '_' + page;
+            const cacheKey = getGalleriesCacheKey(query, page);
             const cached = sessionStorage.getItem(cacheKey);
-            
-            if (cached) { 
-                renderGalleries(JSON.parse(cached), page); 
+            let renderedCached = false;
+
+            if (cached) {
+                renderGalleries(JSON.parse(cached), page);
+                renderedCached = true;
             } else {
                 grid.innerHTML = skelCards(10);
             }
 
             try {
                 const res = await fetch(`/api/galleries?q=${encodeURIComponent(query || 'new')}&p=${page}&lang=${currentLang}`);
+                if (reqId !== activeGalleriesReq) return;
                 const data = await res.json();
-                if (data && data.length > 0) {
-                    sessionStorage.setItem(cacheKey, JSON.stringify(data));
+                if (reqId !== activeGalleriesReq) return;
+                if (Array.isArray(data) && data.length > 0) {
+                    const serialized = JSON.stringify(data);
+                    sessionStorage.setItem(cacheKey, serialized);
+                    if (!renderedCached || serialized !== cached) {
+                        renderGalleries(data, page);
+                    }
+                } else if (!renderedCached) {
+                    renderGalleries([], page);
                 }
-                renderGalleries(data, page);
             } catch (err) {
-                if (!cached) {
+                if (reqId === activeGalleriesReq && !renderedCached) {
                     grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:50px;color:var(--text-muted);font-weight:600;">No results found.</div>';
                 }
             }
@@ -237,34 +306,36 @@
         function setSort(sort) {
             currentSort = sort;
             ['default','az','za'].forEach(s => document.getElementById('sort-'+s).classList.toggle('active', s === sort));
-            const cached = sessionStorage.getItem('hentyx_galleries_' + currentQuery + '_' + currentPage);
+            const cached = sessionStorage.getItem(getGalleriesCacheKey(currentQuery, currentPage));
             if (cached) renderGalleries(JSON.parse(cached), currentPage);
         }
 
         function renderGalleries(data, page) {
+            const grid = document.getElementById('grid');
             if (!data || data.length === 0) {
-                document.getElementById('grid').innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:50px;color:var(--text-muted);font-weight:600;">No results found.</div>';
+                grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:50px;color:var(--text-muted);font-weight:600;">No results found.</div>';
                 return;
             }
             let sorted = [...data];
-            if (currentSort === 'az') sorted.sort((a,b) => a.title.localeCompare(b.title));
-            else if (currentSort === 'za') sorted.sort((a,b) => b.title.localeCompare(a.title));
-            
-            document.getElementById('grid').innerHTML = sorted.map(m => `
-                <a href="gallery.html?id=${m.id}&cover=${encodeURIComponent(m.cover)}" class="card">
-                    <div class="cover-wrap">
-                        <img src="${proxy(m.cover)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1">
+            if (currentSort === 'az') sorted.sort((a,b) => (a.title || '').localeCompare(b.title || ''));
+            else if (currentSort === 'za') sorted.sort((a,b) => (b.title || '').localeCompare(a.title || ''));
+
+            grid.innerHTML = sorted.map((m, i) => `
+                <a href="gallery.html?id=${encodeURIComponent(m.id)}&cover=${encodeURIComponent(m.cover || '')}" class="card">
+                    <div class="cover-wrap ${m.cover ? 'loading' : 'is-error'}">
+                        ${renderCoverImg(m.cover, m.title, i)}
                     </div>
-                    <div class="card-title">${m.title}</div>
+                    <div class="card-title">${escapeHtml(m.title || 'Untitled')}</div>
                 </a>
             `).join('');
-            
+            initCoverImages(grid);
+
             document.getElementById('pageLabel').innerText = 'Page ' + page;
             document.getElementById('prevBtn').disabled = (page === 1);
         }
 
         function changePage(delta) { currentPage += delta; loadGalleries(currentQuery, currentPage); window.scrollTo(0,0); }
-        
+
         function clearSearch() {
             currentQuery = '';
             document.getElementById('searchInput').value = '';
@@ -296,7 +367,7 @@
                 const res = await fetch('/api/random');
                 const data = await res.json();
                 if (data.id) {
-                    window.location.href = 'gallery.html?id=' + data.id + '&cover=' + encodeURIComponent(data.cover);
+                    window.location.href = 'gallery.html?id=' + encodeURIComponent(data.id) + '&cover=' + encodeURIComponent(data.cover || '');
                 }
             } catch(e) {}
         }
@@ -321,6 +392,12 @@
             }
         })();
 
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(regs => {
+                regs.forEach(reg => reg.unregister());
+            }).catch(() => {});
+        }
+
         window.onload = async () => {
             const installBtn = document.getElementById('installBtn');
             if (installBtn) installBtn.addEventListener('click', async () => {
@@ -331,7 +408,7 @@
                     document.getElementById('installBanner').classList.remove('show');
                 }
             });
-            
+
             try {
                 const user = await getUser();
                 if (user) {
@@ -341,7 +418,7 @@
                     authLink.onclick = () => signOut();
                 }
             } catch(e) {}
-            
+
             const qParam = new URLSearchParams(location.search).get('q');
             if (qParam) {
                 document.getElementById('searchInput').value = qParam;
@@ -350,7 +427,7 @@
                 document.getElementById('popularSection').style.display = 'none';
                 document.getElementById('gridTitle').innerText = 'Results for "' + qParam + '"';
             }
-            
+
             loadPopular();
             loadGalleries(currentQuery);
         };
