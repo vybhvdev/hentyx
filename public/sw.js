@@ -1,4 +1,4 @@
-const CACHE = 'hentyx-v6';
+const CACHE = 'hentyx-v7';
 const STATIC = [
   '/',
   '/index.html',
@@ -10,7 +10,8 @@ const STATIC = [
   '/popular.html',
   '/tags.html',
   '/style.css',
-  '/auth.js'
+  '/auth.js',
+  '/cover-utils.js'
 ];
 
 self.addEventListener('install', e => {

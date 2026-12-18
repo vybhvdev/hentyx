@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f43f5e">
     <title>Popular - Hentyx</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="auth.js"></script>
+    <script src="cover-utils.js?v=1"></script>
 </head>
 <body>
     <header>
@@ -27,25 +28,19 @@
     </div>
 
     <script>
-        const proxy = url => `/api/proxy?url=${encodeURIComponent(url)}`;
-
         async function loadPopular() {
+            const grid = document.getElementById('grid');
             try {
                 const res = await fetch('/api/popular');
                 const data = await res.json();
                 if (!data || data.length === 0) {
-                    document.getElementById('grid').innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:100px 0; color:var(--text-muted); font-weight:600;">No popular galleries found.</div>';
+                    grid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:100px 0; color:var(--text-muted); font-weight:600;">No popular galleries found.</div>';
                     return;
                 }
-                document.getElementById('grid').innerHTML = data.map(m => `
-                    <a href="gallery.html?id=${m.id}&cover=${encodeURIComponent(m.cover)}" class="card">
-                        <div class="cover-wrap">
-                            <img src="${proxy(m.cover)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1">
-                        </div>
-                        <div class="card-title">${m.title}</div>
-                    </a>`).join('');
+                grid.innerHTML = data.map((m, i) => renderGalleryCard(m, i)).join('');
+                initCoverImages(grid);
             } catch(e) {
-                document.getElementById('grid').innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:100px 0; color:var(--accent); font-weight:600;">Error loading popular galleries.</div>';
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:100px 0; color:var(--accent); font-weight:600;">Error loading popular galleries.</div>';
             }
         }
 

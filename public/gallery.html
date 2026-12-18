@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="style.css?v=3">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="auth.js"></script>
+    <script src="cover-utils.js?v=1"></script>
 </head>
 <body>
     <header>
@@ -99,15 +100,6 @@
         const passedCover = params.get("cover");
         let allPages = [], loadedCount = 0;
         let galleryData = null;
-        const proxy = (url) => url ? `/api/proxy?url=${encodeURIComponent(url)}` : '';
-        const toThumbUrl = (url) => url ? url.replace(/(\.[^./?#]+)(\?.*)?$/, 't$1$2') : '';
-        const escapeHtml = (str) => String(str || '').replace(/[&<>"']/g, c => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;'
-        }[c]));
 
         async function initAuthHeader() {
             const user = await getUser();
@@ -265,12 +257,8 @@
             const res = await fetch(`/api/galleries?q=${encodeURIComponent(tag)}`);
             const data = await res.json();
             const rel = document.getElementById('relatedGrid');
-            rel.innerHTML = data.slice(0, 6).map(item => `
-                <a href="gallery.html?id=${encodeURIComponent(item.id)}&cover=${encodeURIComponent(item.cover || '')}" class="card">
-                    <div class="cover-wrap"><img src="${proxy(item.cover)}" loading="lazy" style="opacity:0;" onload="if(this.naturalWidth>0)this.style.opacity=1" onerror="this.closest('.cover-wrap').classList.add('is-error')"></div>
-                    <div class="card-title">${escapeHtml(item.title)}</div>
-                </a>
-            `).join('');
+            rel.innerHTML = data.slice(0, 6).map((item, i) => renderGalleryCard(item, i)).join('');
+            initCoverImages(rel);
         }
 
         function shareGallery() {

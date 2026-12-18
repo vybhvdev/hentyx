@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f43f5e">
     <title>My Bookmarks - Hentyx</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="auth.js"></script>
+    <script src="cover-utils.js?v=1"></script>
 </head>
 <body>
     <header>
@@ -27,8 +28,6 @@
     </div>
 
     <script>
-        const proxy = url => `/api/proxy?url=${encodeURIComponent(url)}`;
-
         async function removeBookmark(mangaId, el) {
             const added = await toggleBookmark({ id: mangaId });
             if (!added) {
@@ -55,16 +54,19 @@
                 document.getElementById('content').innerHTML = '<div style="text-align:center; padding:100px 0; color:var(--text-muted); font-weight:600;">No bookmarks yet! Start reading to save your favorites.</div>';
                 return;
             }
-            document.getElementById('content').innerHTML = `<div class="grid">${data.map(b => `
+            const content = document.getElementById('content');
+            content.innerHTML = `<div class="grid">${data.map((b, i) => `
                 <div class="card">
-                    <div class="cover-wrap" onclick="location.href='gallery.html?id=${b.manga_id}&cover=${encodeURIComponent(b.cover)}'" style="cursor:pointer;">
-                        <img src="${proxy(b.cover)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1">
-                        <button class="icon-btn" style="position:absolute; top:8px; right:8px; background:rgba(0,0,0,0.6); color:var(--text); width:32px; height:32px; backdrop-filter:blur(4px);" onclick="event.stopPropagation(); removeBookmark('${b.manga_id}', this)" title="Remove">
+                    <div class="cover-wrap ${b.cover ? 'loading' : 'is-error'}" onclick="location.href='gallery.html?id=${encodeURIComponent(b.manga_id)}&cover=${encodeURIComponent(b.cover || '')}'" style="cursor:pointer;">
+                        ${renderLangBadge(b.lang || inferLangFromTitle(b.title))}
+                        ${renderCoverImg(b.cover, b.title, i)}
+                        <button class="icon-btn" style="position:absolute; top:8px; right:8px; z-index:2; background:rgba(0,0,0,0.6); color:var(--text); width:32px; height:32px; backdrop-filter:blur(4px);" onclick="event.stopPropagation(); removeBookmark('${escapeHtml(b.manga_id)}', this)" title="Remove">
                             <svg viewBox="0 0 24 24" style="width:16px;height:16px;"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                         </button>
                     </div>
-                    <div class="card-title">${b.title}</div>
+                    <div class="card-title">${escapeHtml(b.title || 'Untitled')}</div>
                 </div>`).join('')}</div>`;
+            initCoverImages(content);
         }
 
         loadBookmarks();
