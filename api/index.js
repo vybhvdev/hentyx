@@ -8,23 +8,50 @@ app.use(cors());
 const JANDA = "https://jandapress.onrender.com";
 const HEADERS = { "Referer": "https://pururin.to/", "User-Agent": "Mozilla/5.0" };
 
+function normalizeLang(m) {
+  const raw = (m.language || m.info || m.title || "").toLowerCase();
+  if (raw.includes("english")) return "EN";
+  if (raw.includes("japanese")) return "JP";
+  if (raw.includes("chinese")) return "ZH";
+  if (raw.includes("korean")) return "KO";
+  if (raw.includes("spanish")) return "ES";
+  if (raw.includes("french")) return "FR";
+  if (raw.includes("german")) return "DE";
+  if (raw.includes("portuguese")) return "PT";
+  if (raw.includes("russian")) return "RU";
+  if (raw.includes("indonesian")) return "ID";
+  if (raw.includes("vietnamese")) return "VI";
+  if (raw.includes("thai")) return "TH";
+  return "";
+}
+
 app.get("/api/galleries", async (req, res) => {
   try {
     let q = req.query.q || "new";
     const p = req.query.p || 1;
     const lang = req.query.lang || "all";
-    if (lang === "en") q += " english";
-    else if (lang === "jp") q += " japanese";
+    if (lang === "en") q = q === "new" ? "english" : `${q} english`;
+    else if (lang === "jp") q = q === "new" ? "japanese" : `${q} japanese`;
     const r = await axios.get(`${JANDA}/pururin/search?key=${encodeURIComponent(q)}&page=${p}`, { timeout: 15000 });
     const data = r.data.data || [];
-    res.json(data.map(m => ({ id: m.id, title: m.title, lang: (m.title||"").toLowerCase().includes("english")?"EN":"JP", cover: m.cover || m.image || "" })));
+    res.json(data.map(m => ({
+      id: m.id,
+      title: m.title,
+      lang: normalizeLang(m),
+      cover: m.cover || m.image || ""
+    })));
   } catch(e) { res.json([]); }
 });
 
 app.get("/api/popular", async (req, res) => {
   try {
     const r = await axios.get(`${JANDA}/pururin/search?key=popular`, { timeout: 15000 });
-    res.json((r.data.data || []).slice(0, 8).map(m => ({ id: m.id, title: m.title, cover: m.cover || m.image || "" })));
+    res.json((r.data.data || []).slice(0, 8).map(m => ({
+      id: m.id,
+      title: m.title,
+      lang: normalizeLang(m),
+      cover: m.cover || m.image || ""
+    })));
   } catch(e) { res.json([]); }
 });
 
@@ -33,7 +60,8 @@ app.get("/api/info", async (req, res) => {
     const r = await axios.get(`${JANDA}/pururin/get?book=${req.query.id}`, { timeout: 15000 });
     const d = r.data.data;
     const pages = Array.isArray(d.image) ? d.image : (Array.isArray(d.cover) ? d.cover : []);
-    const cover = typeof d.cover === "string" ? d.cover : (pages[0] || "");
+    const derivedCover = pages[0] ? pages[0].replace(/\/[^/]+$/, "/cover.jpg") : "";
+    const cover = typeof d.cover === "string" && d.cover ? d.cover : derivedCover;
     res.json({ id: d.id, title: d.title, cover, pages, tags: d.tags || [] });
   } catch(e) { res.status(500).json({ error: "Failed" }); }
 });

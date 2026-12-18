@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f43f5e">
     <title>Hentyx - Gallery</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="auth.js"></script>
 </head>
@@ -99,7 +99,15 @@
         const passedCover = params.get("cover");
         let allPages = [], loadedCount = 0;
         let galleryData = null;
-        const proxy = (url) => `/api/proxy?url=${encodeURIComponent(url)}`;
+        const proxy = (url) => url ? `/api/proxy?url=${encodeURIComponent(url)}` : '';
+        const toThumbUrl = (url) => url ? url.replace(/(\.[^./?#]+)(\?.*)?$/, 't$1$2') : '';
+        const escapeHtml = (str) => String(str || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[c]));
 
         async function initAuthHeader() {
             const user = await getUser();
@@ -146,7 +154,7 @@
                 if (d.error) throw new Error(d.error);
                 
                 allPages = d.pages || [];
-                const thumb = d.cover || (passedCover || allPages[0] || "");
+                const thumb = passedCover || d.cover || allPages[0] || "";
                 galleryData = { id: d.id, title: d.title, cover: thumb };
 
                 document.getElementById('loading').style.display = 'none';
@@ -156,7 +164,13 @@
                 document.getElementById('pageCountLabel').innerText = allPages.length;
                 
                 const ci = document.getElementById('coverImg');
-                ci.onload = () => ci.style.opacity = '1';
+                ci.onload = () => { if (ci.naturalWidth > 0) ci.style.opacity = '1'; };
+                ci.onerror = () => {
+                    if (!ci.dataset.fellBack && allPages[0] && thumb !== allPages[0]) {
+                        ci.dataset.fellBack = '1';
+                        ci.src = proxy(allPages[0]);
+                    }
+                };
                 ci.src = proxy(thumb);
                 
                 document.getElementById("readLink").href = `reader.html?id=${id}&cover=${encodeURIComponent(galleryData.cover)}`;
@@ -165,7 +179,7 @@
                 document.getElementById('genresList').innerHTML = (d.tags || []).map(t =>
                     `<a href="index.html?q=${encodeURIComponent(t.name || t)}" class="tag">
                         <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;"><path d="M7 7h.01M2 12V2h10l8.59 8.59a2 2 0 010 2.82l-7.17 7.17a2 2 0 01-2.83 0L2 12z" stroke-linecap="round"/></svg>
-                        ${t.name || t}
+                        ${escapeHtml(t.name || t)}
                     </a>`
                 ).join('');
 
@@ -184,47 +198,77 @@
             }
         }
 
+        function appendPreviewCards(urls, startIndex) {
+            const grid = document.getElementById('previewGrid');
+            urls.forEach((url, i) => {
+                const pageIndex = startIndex + i;
+                const thumbUrl = toThumbUrl(url);
+                const card = document.createElement('a');
+                card.href = `reader.html?id=${id}&p=${pageIndex}&cover=${encodeURIComponent(galleryData ? galleryData.cover : url)}`;
+                card.className = 'card';
+                card.style.border = 'none';
+
+                const wrap = document.createElement('div');
+                wrap.className = 'cover-wrap loading';
+                wrap.style.borderRadius = 'var(--radius)';
+
+                const img = document.createElement('img');
+                img.className = 'cover-img';
+                img.loading = pageIndex < 10 ? 'eager' : 'lazy';
+                img.decoding = 'async';
+                img.alt = `Page ${pageIndex + 1}`;
+                img.onload = () => {
+                    if (img.naturalWidth > 0) {
+                        img.classList.add('loaded');
+                        wrap.classList.remove('loading', 'is-error');
+                    }
+                };
+                img.onerror = () => {
+                    if (!img.dataset.fellBack && thumbUrl && thumbUrl !== url) {
+                        img.dataset.fellBack = '1';
+                        img.src = proxy(url);
+                    } else {
+                        img.style.display = 'none';
+                        wrap.classList.remove('loading');
+                        wrap.classList.add('is-error');
+                    }
+                };
+                img.src = proxy(thumbUrl || url);
+
+                wrap.appendChild(img);
+                card.appendChild(wrap);
+                grid.appendChild(card);
+            });
+        }
+
         function loadAll() {
             const btn = document.getElementById('loadAllBtn');
             btn.innerHTML = `<svg viewBox="0 0 24 24" style="width:18px;height:18px;animation:spin 1s linear infinite;stroke:currentColor;stroke-width:2;fill:none;"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke-linecap="round"/></svg> Loading...`;
             btn.disabled = true;
-            const grid = document.getElementById('previewGrid');
-            const remaining = allPages.slice(loadedCount);
-            remaining.forEach((url, i) => {
-                const card = document.createElement('a');
-                card.href = `reader.html?id=${id}&p=${loadedCount + i}&cover=${encodeURIComponent(url)}`;
-                card.className = 'card';
-                card.style.border = 'none';
-                card.innerHTML = `<div class="cover-wrap" style="border-radius:var(--radius);"><img src="${proxy(url)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1"></div>`;
-                grid.appendChild(card);
-            });
+            appendPreviewCards(allPages.slice(loadedCount), loadedCount);
             loadedCount = allPages.length;
             document.getElementById('loadMoreBtn').style.display = 'none';
             document.getElementById('loadAllBtn').style.display = 'none';
         }
 
         function renderNextBatch() {
-            const grid = document.getElementById('previewGrid');
             const batch = allPages.slice(loadedCount, loadedCount + 10);
-            batch.forEach((url, card_i) => {
-                const card = document.createElement('a');
-                card.href = `reader.html?id=${id}&p=${loadedCount + card_i}&cover=${encodeURIComponent(url)}`;
-                card.className = 'card';
-                card.style.border = 'none';
-                card.innerHTML = `<div class="cover-wrap" style="border-radius:var(--radius);"><img src="${proxy(url)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1"></div>`;
-                grid.appendChild(card);
-            });
-            loadedCount += 10;
-            if (loadedCount >= allPages.length) document.getElementById('loadMoreBtn').style.display = 'none';
+            appendPreviewCards(batch, loadedCount);
+            loadedCount += batch.length;
+            if (loadedCount >= allPages.length) {
+                document.getElementById('loadMoreBtn').style.display = 'none';
+                document.getElementById('loadAllBtn').style.display = 'none';
+            }
         }
 
         async function loadRelated(tag) {
             const res = await fetch(`/api/galleries?q=${encodeURIComponent(tag)}`);
             const data = await res.json();
-            document.getElementById('relatedGrid').innerHTML = data.slice(0, 6).map(item => `
-                <a href="gallery.html?id=${item.id}&cover=${encodeURIComponent(item.cover)}" class="card">
-                    <div class="cover-wrap"><img src="${proxy(item.cover)}" loading="lazy" style="opacity:0;" onload="this.style.opacity=1"></div>
-                    <div class="card-title">${item.title}</div>
+            const rel = document.getElementById('relatedGrid');
+            rel.innerHTML = data.slice(0, 6).map(item => `
+                <a href="gallery.html?id=${encodeURIComponent(item.id)}&cover=${encodeURIComponent(item.cover || '')}" class="card">
+                    <div class="cover-wrap"><img src="${proxy(item.cover)}" loading="lazy" style="opacity:0;" onload="if(this.naturalWidth>0)this.style.opacity=1" onerror="this.closest('.cover-wrap').classList.add('is-error')"></div>
+                    <div class="card-title">${escapeHtml(item.title)}</div>
                 </a>
             `).join('');
         }
